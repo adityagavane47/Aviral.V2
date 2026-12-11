@@ -9,16 +9,36 @@ const GENERATED = new Set(['aviral', 'rife', 'farneback', 'linear', 'persistence
 
 const S = {
   seqs: [], id: null, m: null, i: 0, playing: false, speed: 1,
-  mode: 'side', scale: 'colour', overlay: false, map: false, channel: 'tir1', a: null, b: null, split: 0.5, hover: null,
+  mode: 'swipe', scale: 'colour', overlay: false, map: false, channel: 'tir1', a: null, b: null, split: 0.5, hover: null,
 };
 const cur = { a: null, b: null };     // raw 8-bit values of the frame on screen
 let renderToken = 0;
+let optsOpen = false;
 
 /* ---------- small helpers ---------- */
 
 const pad = n => String(n).padStart(2, '0');
 const utc = iso => { const d = new Date(iso); return { t: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`,
   d: `${d.getUTCDate()} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]} ${d.getUTCFullYear()}` }; };
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const stepText = x => String(Math.round(x * 10) / 10);
+// Plain names for the methods (the manifest keeps the technical ones).
+const PLAIN = { truth: 'Real satellite pictures', aviral: 'Aviral', rife: 'Original RIFE', farneback: 'Standard method', linear: 'Simple average', persistence: 'No change' };
+function plain(key, m = S.m) {
+  if (key === 'inputs') return `Satellite only (every ${stepText(m.input_step_min)} min)`;
+  return PLAIN[key] || (m && m.tracks[key] && m.tracks[key].label) || key;
+}
+const isAI = key => key === 'aviral' || key === 'rife';
+// INSAT sequences show Indian Standard Time (UTC + 5:30); GOES keeps UTC. The tooltip gives the other one.
+function timeParts(iso, m = S.m) {
+  const ist = !!m && /^INSAT/.test(m.satellite), t = new Date(Date.parse(iso) + (ist ? 330 : 0) * 60000), o = new Date(Date.parse(iso) + (ist ? 0 : 330) * 60000);
+  const h = t.getUTCHours(), mm = pad(t.getUTCMinutes()), oh = o.getUTCHours();
+  return {
+    time: ist ? `${h % 12 || 12}:${mm} ${h < 12 ? 'am' : 'pm'} IST` : `${pad(h)}:${mm} UTC`,
+    date: `${t.getUTCDate()} ${MON[t.getUTCMonth()]} ${t.getUTCFullYear()}`,
+    tip: ist ? `${pad(oh)}:${pad(o.getUTCMinutes())} UTC` : `${oh % 12 || 12}:${pad(o.getUTCMinutes())} ${oh < 12 ? 'am' : 'pm'} IST`,
+  };
+}
 const minus = s => s.replace('-', '−');
 const fmt = (v, d = 2) => (v == null || Number.isNaN(v)) ? '–' : minus(Number(v).toFixed(d));
 const api = async url => { const r = await fetch(url); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText); return r.json(); };
@@ -179,7 +199,7 @@ function drawChannelKey() {
   const pct = S.channel === 'vis', lo = ch.min, hi = ch.max;
   for (let x = 0; x < c.width; x++) px[x] = pack(channelColour(S.channel, lo + (x + 0.5) / c.width * (hi - lo), lo, hi));
   ctx.putImageData(img, 0, 0);
-  $('#chTitle').textContent = `Left viewer: ${ch.label} (${pct ? '%' : '°C'})`;
+  $('#chTitle').textContent = `Left picture, ${ch.label.toLowerCase()} (${pct ? '%' : '°C'})`;
   const a = pct ? lo : lo - K0, b = pct ? hi : hi - K0, box = $('#chTicks'), step = pct ? 20 : 20;
   box.replaceChildren();
   for (let t = Math.ceil(a / step) * step; t <= b; t += step) box.append(el('span', { textContent: minus(String(t)), style: `left:${(t - a) / (b - a) * 100}%` }));
@@ -188,7 +208,7 @@ function fillChannels() {
   const m = S.m, wrap = $('#chanWrap'), pick = $('#pickChannel');
   const keys = ['vis', 'wv', 'tir2', 'mir'].filter(k => m.channels && m.channels[k]);
   wrap.hidden = !keys.length;
-  pick.replaceChildren(el('option', { value: 'tir1', textContent: 'Thermal IR' }), ...keys.map(k => el('option', { value: k, textContent: m.channels[k].label })));
+  pick.replaceChildren(el('option', { value: 'tir1', textContent: 'Thermal infrared' }), ...keys.map(k => el('option', { value: k, textContent: m.channels[k].label })));
   if (!keys.includes(S.channel)) S.channel = 'tir1';
   pick.value = S.channel;
 }
@@ -267,18 +287,34 @@ function drawSwipe() {
 
 function badgeFor(key, i) {
   const kind = S.m.kinds[i];
-  if (kind === 'observed' || key === 'truth') return { text: 'Real frame', gen: false };
-  if (key === 'inputs') return { text: 'Held from the last real frame', gen: false };
-  return { text: kind === 'forecast' ? 'Generated forecast' : 'Generated', gen: true };
+  if (kind === 'observed' || key === 'truth') return { text: 'Real satellite picture', gen: false };
+  if (key === 'inputs') return { text: 'Waiting for the next satellite picture', gen: false };
+  if (kind === 'forecast') return { text: 'AI-made forecast', gen: true };
+  return { text: isAI(key) ? 'AI-made picture' : 'Computer-made picture', gen: true };
+}
+// What the picture is and when it is from, for the badge on it and the caption under it.
+function describe(key, isLeft) {
+  const m = S.m, i = S.i;
+  let b = badgeFor(key, i), when = i, extra = '';
+  if (isLeft && chanActive()) {                     // other channels are never made by AI
+    const j = leftSource(i).j;
+    b = { text: j === i ? 'Real satellite picture' : 'Nearest real satellite picture, not AI-made', gen: false }; when = j;
+  } else if (key === 'inputs' && m.kinds[i] !== 'observed') {
+    when = Number((m.tracks.inputs.files[i].match(/_(\d+)\.png$/) || [])[1] ?? i);
+    extra = 'last picture at ';
+  } else if (b.gen && key !== 'aviral') extra = '';
+  const tp = timeParts(m.times[when]);
+  const method = b.gen && key !== 'aviral' ? ` (${plain(key)})` : '';
+  return { badge: b, caption: `${b.text}${method}, ${extra}${tp.time}, ${tp.date}`, tip: tp.tip };
 }
 function updateBadges() {
-  for (const [ids, key] of [[['badgeA', 'badgeXA'], S.a], [['badgeB', 'badgeXB'], S.b]]) {
-    let b = badgeFor(key, S.i);
-    if (key === S.a && chanActive()) {      // other channels are never generated
-      b = { text: leftSource(S.i).j === S.i ? 'Real observation' : 'Nearest real observation, not interpolated', gen: false };
-    }
-    ids.forEach(id => { const e = $('#' + id); e.textContent = b.text; e.classList.toggle('gen', b.gen); });
+  const m = S.m;
+  for (const [ids, caps, key, left] of [[['badgeA', 'badgeXA'], ['capA', 'capXA'], S.a, true], [['badgeB', 'badgeXB'], ['capB', 'capXB'], S.b, false]]) {
+    const d = describe(key, left);
+    ids.forEach(id => { const e = $('#' + id); e.textContent = d.badge.text; e.classList.toggle('gen', d.badge.gen); });
+    caps.forEach(id => { const e = $('#' + id); e.textContent = d.caption; e.title = `${d.tip}`; });
   }
+  if (S.mode === 'diff') { $('#capXA').textContent = `Difference: ${plain(S.b)} minus ${plain(S.a)}`; $('#capXB').textContent = ''; }
 }
 
 /* ---------- map: lat/lon lines and cities, placed with the sequence's own lat/lon grid ---------- */
@@ -370,7 +406,7 @@ function drawMapFor(overlay, canvas, m, geo, on, cities = true) {
   ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(220,229,244,0.28)'; ctx.beginPath();
   geo.lines.forEach(([x1, y1, x2, y2]) => { ctx.moveTo(X(x1), Y(y1)); ctx.lineTo(X(x2), Y(y2)); });
   ctx.stroke();
-  ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = 'rgba(220,229,244,0.75)'; ctx.strokeStyle = 'rgba(4,7,13,0.8)'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+  ctx.font = '13px "Atkinson Hyperlegible", system-ui, sans-serif'; ctx.fillStyle = 'rgba(220,229,244,0.75)'; ctx.strokeStyle = 'rgba(4,7,13,0.8)'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
   const placed = [];                                          // skip a degree label that would sit on top of another one
   geo.labels.forEach(l => {
     const w = ctx.measureText(l.text).width;
@@ -382,7 +418,7 @@ function drawMapFor(overlay, canvas, m, geo, on, cities = true) {
     placed.push(box);
     ctx.strokeText(l.text, x, y); ctx.fillText(l.text, x, y);
   });
-  ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = '#fff';
+  ctx.font = '700 15px "Atkinson Hyperlegible", system-ui, sans-serif'; ctx.fillStyle = '#fff';
   (cities ? geo.cities : []).forEach(c => {
     const x = X(c.x), y = Y(c.y);
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,7,13,0.85)'; ctx.strokeText(c.name, x + 7, y + 4); ctx.fillText(c.name, x + 7, y + 4);
@@ -419,17 +455,19 @@ function placeCross(cross, canvas, p) {
 }
 function updateHover() {
   const p = S.hover;
-  if (!p) { $$('.cross').forEach(c => c.hidden = true); ['tempA', 'tempB'].forEach(id => $('#' + id).textContent = ''); $('#diffReadout').hidden = true; return; }
-  const ll = latLonText(latLonAt(p)), sep = ll ? ' · ' : '';
-  $('#tempA').textContent = tempText(cur.a, p, cur.srcA) + sep + ll;
-  $('#tempB').textContent = tempText(cur.b, p) + sep + ll;
+  const temps = ['tempA', 'tempB', 'tempXA', 'tempXB'];
+  if (!p) { $$('.cross').forEach(c => c.hidden = true); temps.forEach(id => $('#' + id).textContent = ''); $('#diffReadout').hidden = true; return; }
+  const ll = latLonText(latLonAt(p)), sep = ll ? ', ' : '';
+  const ta = tempText(cur.a, p, cur.srcA) + sep + ll, tb = tempText(cur.b, p) + sep + ll;
+  $('#tempA').textContent = $('#tempXA').textContent = ta;
+  $('#tempB').textContent = $('#tempXB').textContent = S.mode === 'diff' ? '' : tb;
   if (S.mode === 'side') { placeCross($('#crossA'), cvA, p); placeCross($('#crossB'), cvB, p); }
   else placeCross($('#crossX'), cvX, p);
   const chip = $('#diffReadout');
   if (S.mode === 'diff' && cur.a && cur.b) {
     const i = p.y * S.m.width + p.x, a = cur.a[i], b = cur.b[i];
     chip.hidden = false;
-    chip.textContent = (a && b) ? `${(b - a) >= 0 ? '+' : ''}${fmt((b - a) * (S.m.bt_max - S.m.bt_min) / 254, 1)} K` : 'No data';
+    chip.textContent = (a && b) ? `${(b - a) >= 0 ? '+' : ''}${fmt((b - a) * (S.m.bt_max - S.m.bt_min) / 254, 1)} °C` : 'No data';
   } else chip.hidden = true;
 }
 for (const cv of [cvA, cvB, cvX]) {
@@ -462,7 +500,6 @@ function drawKeyBar() {
   box.replaceChildren();
   for (let t = Math.ceil(lo / 20) * 20; t <= hi; t += 20)
     box.append(el('span', { textContent: minus(String(t)), style: `left:${(t - lo) / (hi - lo) * 100}%` }));
-  $('.key h2').textContent = 'Temperature (°C)';
 }
 function drawDiffBar() {
   const c = $('#diffBar'), ctx = c.getContext('2d'), img = ctx.createImageData(c.width, 1), px = new Uint32Array(img.data.buffer);
@@ -471,32 +508,42 @@ function drawDiffBar() {
 }
 function updateLegends(mask) {
   const m = S.m;
-  const ovOn = S.overlay && overlayOk() && S.mode !== 'diff';
+  const ovOn = S.overlay && overlayOk() && S.mode !== 'diff' && !chanActive();
   $('#ovKey').hidden = !ovOn;
   $('#sw1').style.background = `rgb(${OVERLAY1})`; $('#sw2').style.background = `rgb(${OVERLAY2})`;
-  $('#ovNote').textContent = m.kinds[S.i] === 'observed' ? 'This is a real frame, so there is nothing to highlight.' : 'Shown on both images.';
   $('#diffKey').hidden = S.mode !== 'diff';
+  $('#keyMain').hidden = S.mode === 'diff';
   if (S.mode === 'diff') {
-    $('#diffTitle').textContent = `Difference: ${m.tracks[S.b].label} minus ${m.tracks[S.a].label}`;
+    const sp = $$('#diffKey .key-names span');
+    sp[0].textContent = `${plain(S.b)} colder`; sp[1].textContent = `${plain(S.b)} warmer`;
   }
+}
+// One plain sentence, only when a real picture exists to compare with.
+function scoreSentence() {
+  const m = S.m, i = S.i;
+  if (!m.tracks.truth || m.kinds[i] === 'observed' || chanActive()) return '';
+  const sc = m.tracks[S.b].scores && m.tracks[S.b].scores[i];
+  if (!sc || sc.rmse == null) return '';
+  const who = S.b === 'aviral' ? 'This AI picture' : isAI(S.b) ? `This AI picture (${plain(S.b)})` : `This picture (${plain(S.b)})`;
+  return `${who} is within ${sc.rmse.toFixed(1)} °C of the real one on average.`;
 }
 function updateScores() {
   const m = S.m, i = S.i, box = $('#scoreBody');
+  const sentence = scoreSentence();
+  for (const [id, show] of [['noteB', S.mode === 'side'], ['noteX', S.mode !== 'side']]) {
+    $('#' + id).hidden = !(sentence && show); $('#' + id).textContent = sentence;
+  }
   const rows = trackKeys(m).filter(k => m.tracks[k].scores && m.tracks[k].scores[i]);
   box.replaceChildren();
-  if (!rows.length) {
-    const real = m.kinds[i] === 'observed' && m.tracks.truth;
-    box.append(el('p', { className: 'muted', textContent: real ? 'This is a real frame, so there is nothing to score.' : 'No real frame to compare' }));
-    return;
-  }
-  const cols = [['rmse', 'RMSE', 'K', false, 2], ['ssim', 'SSIM', '', true, 3], ['motion_err', 'Cloud position error', 'km', false, 2]];
+  if (!rows.length) { box.append(el('p', { className: 'secondary', textContent: 'There is no real picture to compare with at this time.' })); return; }
+  const cols = [['rmse', 'Average error', '°C', false, 2], ['ssim', 'Likeness (1 is identical)', '', true, 3], ['motion_err', 'Cloud position error', 'km', false, 2]];
   const best = cols.map(([k, , , hi]) => { const v = rows.map(r => m.tracks[r].scores[i][k]).filter(x => x != null); return v.length ? (hi ? Math.max(...v) : Math.min(...v)) : null; });
   const head = el('tr', {}, el('th', { textContent: 'Method' }));
   cols.forEach(([, l, u]) => head.append(el('th', { textContent: u ? `${l} (${u})` : l })));
   const table = el('table', {}, el('thead', {}, head));
   const body = el('tbody');
   rows.forEach(r => {
-    const tr = el('tr', { className: r === S.b ? 'sel' : '' }, el('td', { textContent: m.tracks[r].label }));
+    const tr = el('tr', { className: r === S.b ? 'sel' : '' }, el('td', { textContent: plain(r) }));
     cols.forEach(([k, , , , d], ci) => {
       const v = m.tracks[r].scores[i][k];
       tr.append(el('td', { textContent: fmt(v, d), className: v != null && v === best[ci] ? 'best' : '' }));
@@ -509,10 +556,6 @@ function updateScores() {
 /* ---------- storm chart (right viewer's method) ---------- */
 
 const stats = { key: null, data: null };
-let stormOpen = (() => {
-  try { const v = localStorage.getItem('aviral.storm'); if (v) return v === 'open'; } catch (e) { /* no storage */ }
-  return window.innerHeight >= 900;           // on small screens it starts folded so the scores stay in view
-})();
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svgEl = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 
@@ -540,7 +583,7 @@ function drawChart(svg, values, label, digits) {
   });
   [0, n - 1].forEach((i, k) => {
     const tx = svgEl('text', { class: 'tick-label', x: X(i), y: H - 3, 'text-anchor': k ? 'end' : 'start' });
-    tx.textContent = utc(m.times[i]).t; svg.append(tx);
+    tx.textContent = timeParts(m.times[i]).time; svg.append(tx);
   });
   let d = '';
   values.forEach((v, i) => { d += v == null ? '' : `${d && values[i - 1] != null ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; });
@@ -549,7 +592,7 @@ function drawChart(svg, values, label, digits) {
   values.forEach((v, i) => {
     if (v == null) return;
     const real = m.kinds[i] === 'observed', c = svgEl('circle', { class: `pt ${real ? 'real' : 'gen'}`, cx: X(i), cy: Y(v), r: 3.5 });
-    const t = svgEl('title'); t.textContent = `${utc(m.times[i]).t}, ${real ? 'real' : 'generated'} frame: ${minus(Number(v).toLocaleString('en-US'))} ${label}`;
+    const t = svgEl('title'); t.textContent = `${timeParts(m.times[i]).time}, ${real ? 'real satellite picture' : 'AI-made picture'}: ${minus(Number(v).toLocaleString('en-US'))} ${label}`;
     c.append(t); svg.append(c);
   });
   const v = values[S.i];
@@ -557,15 +600,10 @@ function drawChart(svg, values, label, digits) {
   svg._x = i => X(i);
 }
 function updateChart() {
-  const box = $('#storm');
-  box.classList.toggle('closed', !stormOpen);
-  $('#viewerBody').classList.toggle('chart-open', stormOpen);
-  $('#stormToggle').textContent = stormOpen ? 'Hide' : 'Show';
-  $('#stormToggle').setAttribute('aria-expanded', String(stormOpen));
   if (!S.m) return;
-  $('#stormFor').textContent = `for ${S.m.tracks[S.b].label}`;
+  $('#stormFor').textContent = `for ${plain(S.b)}`;
   const note = $('#stormNote');
-  if (!stormOpen) return;
+  if (!optsOpen) return;                              // the chart lives in the options panel
   if (!stats.data || stats.key !== `${S.id}|${S.b}`) {
     note.hidden = false; note.textContent = stats.error || 'Loading storm numbers…';
     ensureStats(); return;
@@ -594,12 +632,7 @@ async function ensureStats() {
   S.m.times.forEach((_, i) => { if (Math.abs(svg._x(i) - x) < Math.abs(svg._x(best) - x)) best = i; });
   setPlaying(false); setFrame(best);
 }));
-$('#stormToggle').onclick = () => {
-  stormOpen = !stormOpen;
-  try { localStorage.setItem('aviral.storm', stormOpen ? 'open' : 'closed'); } catch (e) { /* ignore */ }
-  updateChart();
-};
-window.addEventListener('resize', () => { if (S.m && stormOpen) updateChart(); });
+window.addEventListener('resize', () => { if (S.m && optsOpen) updateChart(); });
 
 /* ---------- timeline ---------- */
 
@@ -607,20 +640,18 @@ function buildTimeline() {
   const m = S.m, n = m.times.length, ticks = $('#ticks');
   ticks.replaceChildren();
   m.times.forEach((t, i) => {
-    const kind = m.kinds[i];
-    ticks.append(el('span', { className: `tick ${kind === 'observed' ? 'real' : 'gen'}`, title: `${utc(t).t}, ${kind === 'observed' ? 'real' : 'generated'}`,
+    const real = m.kinds[i] === 'observed', tp = timeParts(t);
+    ticks.append(el('span', { className: `tick ${real ? 'real' : 'gen'}`, title: `${tp.time} (${tp.tip}), ${real ? 'real satellite picture' : 'AI-made picture'}`,
       style: `--p:${n > 1 ? i / (n - 1) : 0}` }));
   });
-  $('#tStart').textContent = `${utc(m.times[0]).t}`; $('#tEnd').textContent = `${utc(m.times[n - 1]).t}`;
   $('#scrub').setAttribute('aria-valuemin', 1); $('#scrub').setAttribute('aria-valuemax', n);
 }
 function updateClock() {
-  const m = S.m, n = m.times.length, u = utc(m.times[S.i]);
-  $('#clockTime').textContent = u.t; $('#clockDate').textContent = u.d;
-  $('#clockFrame').textContent = `Frame ${S.i + 1} of ${n}`;
+  const m = S.m, n = m.times.length, tp = timeParts(m.times[S.i]);
+  $('#clockTime').textContent = tp.time; $('#clockTime').title = tp.tip; $('#clockDate').textContent = tp.date;
   $('#playhead').style.setProperty('--p', n > 1 ? S.i / (n - 1) : 0);
   $('#scrub').setAttribute('aria-valuenow', S.i + 1);
-  $('#scrub').setAttribute('aria-valuetext', `${u.t}, ${m.kinds[S.i] === 'observed' ? 'real' : 'generated'} frame`);
+  $('#scrub').setAttribute('aria-valuetext', `${tp.time}, ${m.kinds[S.i] === 'observed' ? 'real satellite picture' : 'AI-made picture'}`);
 }
 function setFrame(i) {
   const n = S.m.times.length;
@@ -633,7 +664,7 @@ function setFrame(i) {
   const at = ev => {
     if (!S.m) return;
     const r = sc.getBoundingClientRect(), n = S.m.times.length;
-    setFrame(Math.round(Math.min(1, Math.max(0, (ev.clientX - r.left - 10) / (r.width - 20))) * (n - 1)));
+    setFrame(Math.round(Math.min(1, Math.max(0, (ev.clientX - r.left - 13) / (r.width - 26))) * (n - 1)));
   };
   sc.addEventListener('pointerdown', ev => { drag = true; sc.setPointerCapture(ev.pointerId); at(ev); });
   sc.addEventListener('pointermove', ev => { if (drag) at(ev); });
@@ -679,7 +710,7 @@ document.addEventListener('keydown', ev => {
 /* ---------- viewer controls ---------- */
 
 function fillPicker(sel, m, value) {
-  sel.replaceChildren(...trackKeys(m).map(k => el('option', { value: k, textContent: m.tracks[k].label })));
+  sel.replaceChildren(...trackKeys(m).map(k => el('option', { value: k, textContent: plain(k, m) })));
   sel.value = value;
 }
 function setSeg(seg, attr, value) { $$('button', seg).forEach(b => b.setAttribute('aria-checked', String(b.dataset[attr] === value))); }
@@ -687,19 +718,18 @@ function setSeg(seg, attr, value) { $$('button', seg).forEach(b => b.setAttribut
 function applyMode() {
   const v = $('#viewers');
   v.classList.toggle('side', S.mode === 'side');
-  v.classList.toggle('single', S.mode !== 'side');
   v.classList.toggle('swipe', S.mode === 'swipe');
   v.classList.toggle('diff', S.mode === 'diff');
   setSeg($('#modeSeg'), 'mode', S.mode);
   const ch = chanActive();
   $('#modeSeg [data-mode=diff]').disabled = ch;
-  $('#modeSeg [data-mode=diff]').title = ch ? 'Difference needs thermal infrared on the left' : '';
+  $('#modeSeg [data-mode=diff]').title = ch ? 'Difference needs the thermal infrared channel on the left' : '';
   $('#pickA').disabled = ch;
   const noOv = S.mode === 'diff' || !overlayOk() || ch;
   $('#overlayToggle').disabled = noOv; $('#overlayWrap').classList.toggle('off', noOv);
-  $('#overlayWrap').title = !overlayOk() ? 'Needs real frames, Aviral and classical optical flow in this sequence'
-    : ch ? 'The overlay works with thermal infrared on the left'
-    : S.mode === 'diff' ? 'Switch to side by side or swipe to use the overlay' : 'Highlights where Aviral and classical optical flow differ from the real frame by more than 5 K';
+  $('#overlayWrap').title = !overlayOk() ? 'Needs real pictures, Aviral and the standard method in this sequence'
+    : ch ? 'Works with the thermal infrared channel on the left'
+    : S.mode === 'diff' ? 'Switch to Swipe or Side by side to use this' : 'Marks where the standard method or Aviral is off by more than 5 °C';
   $('#viewers').style.setProperty('--ar', S.m ? `${S.m.width} / ${S.m.height}` : '5 / 3');
   $('#viewers').style.setProperty('--arn', S.m ? S.m.width / S.m.height : 1.667);
   if (S.m) render();
@@ -717,6 +747,38 @@ $('#overlayToggle').onchange = e => {
 };
 $('#pickA').onchange = e => { S.a = e.target.value; prefetch(S.a); render(); };
 $('#pickB').onchange = e => { S.b = e.target.value; prefetch(S.b); updateChart(); render(); };
+
+/* ---------- options panel and the (i) information popover ---------- */
+
+function fillInfo(m) {
+  $('#infoTitle').textContent = m.title;
+  const rows = [['Satellite', m.satellite],
+    ['Pictures', `The satellite gives one every ${stepText(m.input_step_min)} minutes. Aviral makes one every ${stepText(m.output_step_min)} minutes.`],
+    ['Detail', `Each dot in the picture covers about ${m.pixel_km} km`],
+    ['Times', /^INSAT/.test(m.satellite) ? 'Indian Standard Time (IST). Hover over the time to see UTC.' : 'UTC. Hover over the time to see Indian time.']];
+  if (m.task === 'forecast') rows.push(['Kind', 'Forecast']);
+  $('#infoList').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })]));
+}
+function setOpts(open) {
+  optsOpen = open;
+  const p = $('#opts');
+  p.classList.toggle('open', open); p.setAttribute('aria-hidden', String(!open)); p.inert = !open;
+  $('#optBtn').setAttribute('aria-expanded', String(open));
+  if (open) { $('#infoPop').hidden = true; $('#infoBtn').setAttribute('aria-expanded', 'false'); updateChart(); $('#optClose').focus(); }
+  else if (document.activeElement && p.contains(document.activeElement)) $('#optBtn').focus();
+}
+$('#optBtn').onclick = () => setOpts(!optsOpen);
+$('#optClose').onclick = () => setOpts(false);
+$('#infoBtn').onclick = () => {
+  const pop = $('#infoPop'); pop.hidden = !pop.hidden;
+  $('#infoBtn').setAttribute('aria-expanded', String(!pop.hidden));
+  if (!pop.hidden) setOpts(false);
+};
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape') return;
+  if (optsOpen) setOpts(false);
+  else if (!$('#infoPop').hidden) { $('#infoPop').hidden = true; $('#infoBtn').setAttribute('aria-expanded', 'false'); $('#infoBtn').focus(); }
+});
 
 /* ---------- sequences ---------- */
 
@@ -748,8 +810,7 @@ async function loadSequence(id) {
   fillPicker($('#pickA'), m, S.a); fillPicker($('#pickB'), m, S.b);
   for (const c of [cvA, cvB, cvX, offA, offB]) { c.width = m.width; c.height = m.height; }
   S.overlay = S.overlay && overlayOk(); $('#overlayToggle').checked = S.overlay;
-  $('#subtitle').textContent = [m.satellite, `${m.input_step_min} to ${m.output_step_min} min`, `${m.pixel_km} km pixels`,
-    m.task === 'forecast' ? 'forecast' : null].filter(Boolean).join(' · ');
+  fillInfo(m);
   stats.key = stats.data = null; geo = null;
   $('#mapWrap').hidden = !m.has_geo;
   if (m.has_geo) api(`/api/sequences/${encodeURIComponent(id)}/geo`).then(g => { if (S.id === id) { geo = buildGeo(g); drawMaps(); } }).catch(console.error);
@@ -799,10 +860,10 @@ function verdictFor(exp, names) {
   const [nk, nv] = others.reduce((a, b) => (b[1].rmse < a[1].rmse ? b : a));
   const lower = (1 - mine / nv.rmse) * 100;
   const w = exp.wins ? Math.min(...Object.values(exp.wins)) : null;     // share of frames Aviral beat every method
-  const tail = w == null ? '' : w >= 1 ? ' It had the lowest error on every one of those frames.'
-    : ` It had the lowest error on ${Math.round(w * 100)}% of those frames.`;
-  return `On ${exp.frames} hidden real frames from ${exp.windows} test period${exp.windows === 1 ? '' : 's'}, Aviral's RMSE is ${mine.toFixed(2)} K, `
-    + `${lower.toFixed(1)}% lower than the next best method (${names[nk] || nk}, ${nv.rmse.toFixed(2)} K).${tail}`;
+  const tail = w == null ? '' : w >= 1 ? ' It had the lowest error on every one of those pictures.'
+    : ` It had the lowest error on ${Math.round(w * 100)}% of those pictures.`;
+  return `On ${exp.frames} real satellite pictures it had never seen, from ${exp.windows} test period${exp.windows === 1 ? '' : 's'}, Aviral's average error is ${mine.toFixed(2)} °C, `
+    + `${lower.toFixed(1)}% lower than the next best method (${PLAIN[nk] || names[nk] || nk}, ${nv.rmse.toFixed(2)} °C).${tail}`;
 }
 
 let summary = null, resultsSynthetic = false, expKey = null;
@@ -832,7 +893,7 @@ async function showResults() {
     });
     row.append(seg);
   }
-  row.append(el('span', { className: 'muted', textContent: `${exp.frames} real frames from ${exp.windows} test periods` }));
+  row.append(el('span', { className: 'muted', textContent: `${exp.frames} real pictures from ${exp.windows} test periods` }));
   box.append(row);
 
   const best = {};
@@ -850,7 +911,7 @@ async function showResults() {
   });
   const tbody = el('tbody');
   Object.entries(exp.methods).forEach(([k, vals]) => {
-    const tr = el('tr', { className: k === 'aviral' ? 'ours' : '' }, el('td', { textContent: names[k] || k }));
+    const tr = el('tr', { className: k === 'aviral' ? 'ours' : '' }, el('td', { textContent: PLAIN[k] || names[k] || k }));
     cols.forEach(c => {
       const v = vals[c], digits = ['rmse', 'mse', 'psnr', 'motion_err'].includes(c) ? 2 : 3;
       tr.append(el('td', { textContent: fmt(v, digits), className: v != null && v === best[c] ? 'best' : '' }));
@@ -858,10 +919,10 @@ async function showResults() {
     tbody.append(tr);
   });
   box.append(el('div', { className: 'table-wrap' }, el('table', {}, el('thead', {}, head), tbody)));
-  box.append(el('p', { className: 'muted', textContent: 'The best value in each column is in bold. Every score compares a generated frame with the real satellite frame at the same time.' }));
+  box.append(el('p', { className: 'muted', textContent: 'The best value in each column is in bold. Every score compares an AI-made picture with the real satellite picture from the same time.' }));
   if (exp.wins) {
-    const w = Object.entries(exp.wins).map(([k, v]) => `${names[k] || k}: ${Math.round(v * 100)}%`).join(', ');
-    box.append(el('p', { className: 'muted', textContent: `Share of frames where Aviral had the lower error. ${w}.` }));
+    const w = Object.entries(exp.wins).map(([k, v]) => `${PLAIN[k] || names[k] || k}: ${Math.round(v * 100)}%`).join(', ');
+    box.append(el('p', { className: 'muted', textContent: `Pictures where Aviral was more accurate than each other method: ${w}.` }));
   }
   box.append(el('p', {}, el('a', { href: '/report/report.html', target: '_blank', rel: 'noopener', textContent: 'Open the full report' })));
 }

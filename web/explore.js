@@ -298,7 +298,7 @@ window.addEventListener('resize', () => { if (E.m && currentTab() === 'explore' 
     if (m.has_geo) api(`/api/sequences/${encodeURIComponent(id)}/geo`).then(g => { ST.geo = buildGeo(g); if (ST.open) draw(); }).catch(() => {});
     api('/api/summary').then(s => {
       const rm = (s.experiments['30to15'] || Object.values(s.experiments)[0]).methods;
-      ST.bars = Object.entries(rm).map(([k, v]) => ({ k, label: s.labels[k] || k, rmse: v.rmse })).sort((a, b) => a.rmse - b.rmse);
+      ST.bars = Object.entries(rm).map(([k, v]) => ({ k, label: PLAIN[k] || s.labels[k] || k, rmse: v.rmse })).sort((a, b) => a.rmse - b.rmse);
       ST.best = ST.bars[0].k;
     }).catch(() => { ST.bars = null; ST.best = null; });
     buildTicks();
@@ -335,7 +335,7 @@ window.addEventListener('resize', () => { if (E.m && currentTab() === 'explore' 
     bars.hidden = !(s.bars && ST.bars);
     if (!bars.hidden) {
       const max = Math.max(...ST.bars.map(b => b.rmse));
-      bars.replaceChildren(el('h3', { textContent: 'How far off each method was, on average (shorter is better)' }),
+      bars.replaceChildren(el('h3', { textContent: 'How far off each method was, on average (a shorter bar is better)' }),
         ...ST.bars.map(b => el('div', { className: `row2${b.k === 'aviral' ? ' ours' : ''}` }, el('span', { textContent: b.label }),
           el('div', { className: 'track' }, el('div', { className: 'fill', style: `width:${b.rmse / max * 100}%` })), el('span', { textContent: `${b.rmse.toFixed(1)} °C` }))));
     }
@@ -366,7 +366,8 @@ window.addEventListener('resize', () => { if (E.m && currentTab() === 'explore' 
     if (!s.ring || !ST.storm || !r.width) return;
     const sc = Math.min(r.width / m.width, r.height / m.height), ox = (r.width - m.width * sc) / 2, oy = (r.height - m.height * sc) / 2;
     const X = x => ox + (x + 0.5) * sc, Y = y => oy + (y + 0.5) * sc, cx = X(ST.storm.x), cy = Y(ST.storm.y), rad = Math.max(30, 90 * sc);
-    ctx.lineWidth = 3; ctx.strokeStyle = '#7fa8ff'; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, 7); ctx.stroke();
+    ctx.lineWidth = 7; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, 7); ctx.stroke();
+    ctx.lineWidth = 3.5; ctx.strokeStyle = '#0E6E6E'; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, 7); ctx.stroke();
     if (s.toCoast && ST.geo) {                      // an arrow from the storm towards the Andhra Pradesh coast
       const coast = locate(ST.geo.g, 17.0, 82.3);
       if (coast) {
@@ -503,7 +504,7 @@ window.addEventListener('resize', () => { if (E.m && currentTab() === 'explore' 
     const x = ox + (C.px.x + 0.5) * sc, y = oy + (C.px.y + 0.5) * sc;
     ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 12, 0, 7); ctx.stroke();
     ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(4,7,13,0.9)'; ctx.beginPath(); ctx.arc(x, y, 14.5, 0, 7); ctx.stroke();
-    ctx.font = '600 15px system-ui, sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(4,7,13,0.85)'; ctx.fillStyle = '#fff'; ctx.lineJoin = 'round';
+    ctx.font = '700 15px "Atkinson Hyperlegible", system-ui, sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(4,7,13,0.85)'; ctx.fillStyle = '#fff'; ctx.lineJoin = 'round';
     const tx = x + 20 + ctx.measureText(C.name).width > r.width ? x - 20 - ctx.measureText(C.name).width : x + 20;
     ctx.strokeText(C.name, tx, y + 5); ctx.fillText(C.name, tx, y + 5);
   }
@@ -518,21 +519,20 @@ window.addEventListener('resize', () => { if (E.m && currentTab() === 'explore' 
       const c = k == null ? NODATA : colourAt(k, 'colour');
       ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; ctx.fillRect(i * cw, top, Math.ceil(cw), ch);
     });
-    ctx.lineWidth = 2; ctx.strokeStyle = '#7fa8ff'; ctx.strokeRect(C.frame * cw + 1, top + 1, cw - 2, ch - 2);
-    ctx.lineWidth = 2; ctx.strokeStyle = '#aab6cc'; ctx.fillStyle = '#aab6cc';
+    ctx.lineWidth = 3; ctx.strokeStyle = '#0E6E6E'; ctx.strokeRect(C.frame * cw + 1.5, top + 1.5, cw - 3, ch - 3);
+    ctx.lineWidth = 2;
     for (let i = 0; i < n; i++) {
       const x = (i + 0.5) * cw, y = top + ch + 12;
       ctx.beginPath(); ctx.arc(x, y, Math.min(4, cw / 3), 0, 7);
-      if (m.kinds[i] === 'observed') ctx.fill(); else ctx.stroke();
+      if (m.kinds[i] === 'observed') { ctx.fillStyle = '#14212B'; ctx.fill(); } else { ctx.strokeStyle = '#B4541A'; ctx.stroke(); }
     }
-    ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = '#8493ab'; ctx.textBaseline = 'top';
-    const every = Math.max(1, Math.ceil(92 / cw));
+    ctx.font = '13px "Atkinson Hyperlegible", system-ui, sans-serif'; ctx.fillStyle = '#5B6B78'; ctx.textBaseline = 'top';
+    const every = Math.max(1, Math.ceil((ctx.measureText('10:45 am IST').width + 14) / cw));
     for (let i = 0; i < n; i += every) {
       const t = istText(m.times[i]), w = ctx.measureText(t).width, x = Math.min(W - w, Math.max(0, (i + 0.5) * cw - w / 2));
       ctx.fillText(t, x, top + ch + 26);
     }
-    ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#8493ab';
-    ctx.fillText('● real satellite picture   ○ AI-made picture', 0, H - 2);
+    ctx.textBaseline = 'alphabetic';
   }
   function drawKey() {
     const m = E.m, c = $('#cityKey'), ctx = c.getContext('2d'), img = ctx.createImageData(c.width, 1), px = new Uint32Array(img.data.buffer);

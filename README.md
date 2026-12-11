@@ -55,5 +55,7 @@ Then open http://127.0.0.1:8000. Sequences saved in `outputs/sequences/` show up
 - INSAT-3DS and 3DR imager TIR1: MOSDAC, ISRO (account needed)
 
 ## Credits
+The dashboard uses the Atkinson Hyperlegible font (Braille Institute, SIL Open Font Licence, files and licence in `web/fonts/`).
+
 The flow network layout and starting weights come from RIFE: Huang et al., "Real-Time Intermediate Flow Estimation for
 Video Frame Interpolation", ECCV 2022 (https://github.com/hzwer/ECCV2022-RIFE, MIT licence).

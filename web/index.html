@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aviral</title>
+<link rel="preload" href="fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -34,142 +35,150 @@
     No sequences yet. Make one on the Run page, or with <code>python -m aviral.export</code>.
   </p>
 
-  <div id="viewerBody">
-    <div class="toolbar">
-      <p id="subtitle" class="muted subtitle"></p>
-      <div class="seg" id="modeSeg" role="radiogroup" aria-label="View mode">
-        <button role="radio" data-mode="side" aria-checked="true">Side by side</button>
-        <button role="radio" data-mode="swipe" aria-checked="false">Swipe</button>
-        <button role="radio" data-mode="diff" aria-checked="false">Difference</button>
+  <div id="viewerBody" class="viewer">
+    <div id="viewers" class="viewers swipe">
+      <!-- side by side: two plates -->
+      <figure class="plate pA">
+        <div class="stage sA">
+          <canvas id="cvA"></canvas>
+          <canvas class="map" id="mapA"></canvas>
+          <span class="badge" id="badgeA"></span>
+          <span class="cross" id="crossA" hidden></span>
+        </div>
+        <figcaption class="cap"><span id="capA"></span><span class="temp" id="tempA"></span></figcaption>
+      </figure>
+      <figure class="plate pB">
+        <div class="stage sB">
+          <canvas id="cvB"></canvas>
+          <canvas class="map" id="mapB"></canvas>
+          <span class="badge" id="badgeB"></span>
+          <span class="cross" id="crossB" hidden></span>
+          <p class="score-note" id="noteB" hidden></p>
+        </div>
+        <figcaption class="cap"><span id="capB"></span><span class="temp" id="tempB"></span></figcaption>
+      </figure>
+      <!-- swipe and difference: one plate -->
+      <figure class="plate pX">
+        <div class="stage sX">
+          <canvas id="cvX"></canvas>
+          <canvas class="map" id="mapX"></canvas>
+          <span class="badge left" id="badgeXA"></span>
+          <span class="badge right" id="badgeXB"></span>
+          <span class="cross" id="crossX" hidden></span>
+          <span class="chip" id="diffReadout" hidden></span>
+          <p class="score-note" id="noteX" hidden></p>
+          <div class="divider" id="divider" role="slider" aria-label="Swipe divider" aria-valuemin="0"
+               aria-valuemax="100" aria-valuenow="50" tabindex="0"><span class="grip"></span></div>
+        </div>
+        <figcaption class="cap cap2"><span><span id="capXA"></span> <span class="temp" id="tempXA"></span></span><span><span id="capXB"></span> <span class="temp" id="tempXB"></span></span></figcaption>
+      </figure>
+    </div>
+
+    <div class="deck">
+      <div class="deckrow">
+        <button id="play" class="play" title="Play or pause (space)">Play</button>
+        <div class="clock">
+          <span id="clockTime" class="time"></span>
+          <span id="clockDate" class="secondary"></span>
+        </div>
+        <div class="grow"></div>
+        <div class="seg" id="modeSeg" role="radiogroup" aria-label="View">
+          <button role="radio" data-mode="swipe" aria-checked="true">Swipe</button>
+          <button role="radio" data-mode="side" aria-checked="false">Side by side</button>
+          <button role="radio" data-mode="diff" aria-checked="false">Difference</button>
+        </div>
+        <button id="optBtn" class="btn" aria-expanded="false" aria-controls="opts">View options</button>
+        <button id="infoBtn" class="btn round" aria-label="About this sequence" aria-expanded="false" aria-controls="infoPop">i</button>
       </div>
+      <div class="scrub" id="scrub" role="slider" tabindex="0" aria-label="Time">
+        <div class="ticks" id="ticks"></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+      <div class="deckfoot">
+        <div class="legend">
+          <p><i class="tk real"></i> Dark ticks are real satellite pictures. <i class="tk gen"></i> Orange ticks are pictures made by Aviral.</p>
+          <p class="ovlegend" id="ovKey" hidden><i class="sw" id="sw1"></i> The standard method is off by more than 5 °C, Aviral is not.
+            <i class="sw" id="sw2"></i> Aviral is off by more than 5 °C, the standard method is not.</p>
+          <p class="secondary loading" id="loading" hidden></p>
+        </div>
+        <div class="keys">
+          <div class="key" id="keyMain">
+            <div class="key-names"><span style="left:0">very cold storm tops</span><span style="left:40%">cold cloud</span><span style="right:0">warm ground and sea</span></div>
+            <canvas id="keyBar" width="512" height="1"></canvas>
+            <div class="key-ticks" id="keyTicks"></div>
+          </div>
+          <div class="key" id="chKey" hidden>
+            <div class="key-names"><span id="chTitle" style="left:0"></span></div>
+            <canvas id="chBar" width="512" height="1"></canvas>
+            <div class="key-ticks" id="chTicks"></div>
+          </div>
+          <div class="key" id="diffKey" hidden>
+            <div class="key-names"><span style="left:0">AI picture colder</span><span style="left:100%;transform:translateX(-100%)">AI picture warmer</span></div>
+            <canvas id="diffBar" width="256" height="1"></canvas>
+            <div class="key-ticks"><span style="left:0%">−20 °C</span><span style="left:50%">same</span><span style="left:100%">+20 °C</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="infoPop" class="infopop" role="dialog" aria-label="About this sequence" hidden>
+    <h2 id="infoTitle"></h2>
+    <dl id="infoList"></dl>
+  </div>
+
+  <aside id="opts" class="opts" aria-label="View options" aria-hidden="true" inert>
+    <div class="opts-head"><h2>View options</h2><button id="optClose" class="btn">Close</button></div>
+
+    <section>
+      <h3>Pictures</h3>
+      <label class="field"><span>Left picture</span><select id="pickA" aria-label="Left picture"></select></label>
+      <label class="field" id="chanWrap" hidden><span>Satellite channel</span><select id="pickChannel" aria-label="Satellite channel"></select></label>
+      <label class="field"><span>Right picture</span><select id="pickB" aria-label="Right picture"></select></label>
+    </section>
+    <section>
+      <h3>Colours</h3>
       <div class="seg" id="scaleSeg" role="radiogroup" aria-label="Colour scale">
         <button role="radio" data-scale="colour" aria-checked="true">Infrared colour</button>
         <button role="radio" data-scale="grey" aria-checked="false">Greyscale</button>
       </div>
-      <label class="check" id="mapWrap" hidden title="Latitude and longitude lines and cities">
-        <input type="checkbox" id="mapToggle"> <span>Map</span>
-      </label>
-      <label class="check" id="overlayWrap">
-        <input type="checkbox" id="overlayToggle"> <span>Artifact overlay</span>
-      </label>
-    </div>
-
-    <div id="viewers" class="viewers side">
-      <div class="head hA">
-        <div class="picks">
-          <select id="pickA" aria-label="Left viewer: method"></select>
-          <label class="chan" id="chanWrap" hidden><span class="muted">Channel</span>
-            <select id="pickChannel" aria-label="Left viewer: satellite channel"></select></label>
-        </div>
-        <span class="temp" id="tempA" aria-live="off"></span>
-      </div>
-      <div class="head hB">
-        <select id="pickB" aria-label="Right viewer: method"></select>
-        <span class="temp" id="tempB" aria-live="off"></span>
-      </div>
-
-      <div class="stage sA">
-        <canvas id="cvA"></canvas>
-        <canvas class="map" id="mapA"></canvas>
-        <span class="badge" id="badgeA"></span>
-        <span class="cross" id="crossA" hidden></span>
-      </div>
-      <div class="stage sB">
-        <canvas id="cvB"></canvas>
-        <canvas class="map" id="mapB"></canvas>
-        <span class="badge" id="badgeB"></span>
-        <span class="cross" id="crossB" hidden></span>
-      </div>
-
-      <div class="stage sX">
-        <canvas id="cvX"></canvas>
-        <canvas class="map" id="mapX"></canvas>
-        <span class="badge left" id="badgeXA"></span>
-        <span class="badge right" id="badgeXB"></span>
-        <span class="cross" id="crossX" hidden></span>
-        <span class="chip" id="diffReadout" hidden></span>
-        <div class="divider" id="divider" role="slider" aria-label="Swipe divider" aria-valuemin="0"
-             aria-valuemax="100" aria-valuenow="50" tabindex="0"><span class="grip"></span></div>
-      </div>
-    </div>
-
-    <div class="bottom">
-    <div class="lower">
-    <div class="timeline">
-      <div class="controls">
-        <button id="prev" class="step" title="Previous frame (left arrow)" aria-label="Previous frame">&lsaquo;</button>
-        <button id="play" class="play" title="Play or pause (space)">Play</button>
-        <button id="next" class="step" title="Next frame (right arrow)" aria-label="Next frame">&rsaquo;</button>
-        <label class="speed"><span class="muted">Speed</span>
+    </section>
+    <section>
+      <h3>Show on the picture</h3>
+      <label class="check" id="mapWrap" hidden title="Latitude and longitude lines and cities"><input type="checkbox" id="mapToggle"> <span>Map lines and cities</span></label>
+      <label class="check" id="overlayWrap"><input type="checkbox" id="overlayToggle"> <span>Highlight where the standard method goes wrong</span></label>
+    </section>
+    <section>
+      <h3>Playback</h3>
+      <div class="row">
+        <button id="prev" class="btn" title="Previous picture (left arrow)">Back</button>
+        <button id="next" class="btn" title="Next picture (right arrow)">Forward</button>
+        <label class="field inline"><span>Speed</span>
           <select id="speed" aria-label="Speed">
-            <option value="0.5">0.5×</option><option value="1" selected>1×</option>
-            <option value="2">2×</option><option value="4">4×</option>
-          </select>
-        </label>
-        <button id="dlGif" class="dl" title="Save this sequence, with the method shown on the right, as an animated GIF">Download time-lapse</button>
-        <button id="dlMp4" class="dl" hidden title="Save as MP4 video">MP4</button>
-        <div class="clock">
-          <span id="clockTime" class="time"></span>
-          <span id="clockDate" class="muted"></span>
-          <span id="clockFrame" class="muted"></span>
-        </div>
+            <option value="0.5">Slow</option><option value="1" selected>Normal</option>
+            <option value="2">Fast</option><option value="4">Very fast</option>
+          </select></label>
       </div>
-      <div class="scrub" id="scrub" role="slider" tabindex="0" aria-label="Frame">
-        <div class="rail"></div>
-        <div class="ticks" id="ticks"></div>
-        <div class="playhead" id="playhead"></div>
-      </div>
-      <div class="scrub-foot">
-        <span class="muted" id="tStart"></span>
-        <span class="legend-inline muted">
-          <i class="dot real"></i> Real frame
-          <i class="dot gen"></i> Generated frame
-        </span>
-        <span class="muted" id="tEnd"></span>
-      </div>
-      <p class="muted loading" id="loading" hidden></p>
-    </div>
-
-    <div class="key">
-        <h2>Temperature</h2>
-        <canvas id="keyBar" width="512" height="1"></canvas>
-        <div class="key-ticks" id="keyTicks"></div>
-        <div id="chKey" class="sub-key" hidden>
-          <h2 id="chTitle"></h2>
-          <canvas id="chBar" width="512" height="1"></canvas>
-          <div class="key-ticks" id="chTicks"></div>
-        </div>
-        <div id="diffKey" class="sub-key" hidden>
-          <h2 id="diffTitle">Difference</h2>
-          <canvas id="diffBar" width="256" height="1"></canvas>
-          <div class="key-ticks"><span style="left:0%">−20 K</span><span style="left:50%">0</span><span style="left:100%">+20 K</span></div>
-        </div>
-        <div id="ovKey" class="sub-key" hidden>
-          <h2>Artifact overlay</h2>
-          <p><i class="sw" id="sw1"></i> Classical optical flow is off by more than 5 K, Aviral is not</p>
-          <p><i class="sw" id="sw2"></i> Aviral is off by more than 5 K, classical optical flow is not</p>
-          <p class="muted" id="ovNote"></p>
-        </div>
-      </div>
-    </div>
-    <div class="scores">
-        <h2>Scores for this frame</h2>
-        <div id="scoreBody"></div>
-      </div>
-    </div>
-
-    <section class="storm" id="storm" aria-label="Storm chart">
-      <div class="storm-head">
-        <h2>Storm chart <span class="muted" id="stormFor"></span></h2>
-        <button id="stormToggle" aria-expanded="true">Hide</button>
-      </div>
-      <div class="storm-body" id="stormBody">
-        <div class="chart"><h3>Coldest cloud top (°C)</h3><svg id="chartCold" role="img" aria-label="Coldest cloud top over time"></svg></div>
-        <div class="chart"><h3>Area colder than −60 °C (km², approx.)</h3><svg id="chartArea" role="img" aria-label="Cold cloud area over time"></svg></div>
-        <p class="muted chart-note" id="stormNote" hidden></p>
+      <p class="secondary">Space plays and pauses. Left and right arrow keys step through the pictures.</p>
+    </section>
+    <section>
+      <h3>Save</h3>
+      <div class="row">
+        <button id="dlGif" class="btn dl" title="Save this sequence, with the method shown on the right, as an animated GIF">Download time-lapse</button>
+        <button id="dlMp4" class="btn dl" hidden title="Save as MP4 video">MP4</button>
       </div>
     </section>
-  </div>
+    <section class="storm" id="storm" aria-label="Storm chart">
+      <h3>Storm chart <span class="secondary" id="stormFor"></span></h3>
+      <div class="chart"><h4>Coldest cloud top (°C)</h4><svg id="chartCold" role="img" aria-label="Coldest cloud top over time"></svg></div>
+      <div class="chart"><h4>Area colder than −60 °C (km², approx.)</h4><svg id="chartArea" role="img" aria-label="Cold cloud area over time"></svg></div>
+      <p class="secondary chart-note" id="stormNote" hidden></p>
+    </section>
+    <section>
+      <h3>Detailed scores for this picture</h3>
+      <div id="scoreBody"></div>
+    </section>
+  </aside>
 </section>
 
 <!-- Explore -->

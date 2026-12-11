@@ -25,6 +25,7 @@ BANNER = (10, 16, 28)
 WHITE, LIGHT, MID, PANEL = (255, 255, 255), (220, 229, 244), (132, 147, 171), (30, 42, 66)
 IST = timedelta(hours=5, minutes=30)
 MAX_BYTES = 15 * 1024 * 1024
+PLAIN = {"rife": "Original RIFE", "farneback": "Standard method", "linear": "Simple average", "inputs": "Satellite only"}
 AI_TRACKS = {"aviral", "rife"}                      # learned models; the other methods are plain computer maths
 
 
@@ -132,7 +133,7 @@ def render_frames(seq_dir: Path, manifest: dict, track: str, width: int):
     lut = colour_lookup(manifest["bt_min"], manifest["bt_max"])
     tr = manifest["tracks"][track]
     times = frame_times(manifest, track)
-    caption = "Aviral" if track == "aviral" else f"Aviral · {tr['label']}"
+    caption = "Aviral" if track == "aviral" else f"Aviral, {PLAIN.get(track, tr['label'])}"
     for i, name in enumerate(tr["files"]):
         vals = cv2.imread(str(seq_dir / name), cv2.IMREAD_UNCHANGED)
         if vals is None:

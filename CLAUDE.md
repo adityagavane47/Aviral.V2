@@ -40,6 +40,9 @@ are never interpolated: the model only handles thermal IR.
 Explore tab (`web/explore.js`) for non-scientists: jumpy vs smooth players, Spot the AI game, Your city, and a guided
 story of Cyclone Arnab. Plain words only: "AI-made picture" and "real satellite picture"; times in IST (UTC + 5:30).
 Viewer can download a GIF (`aviral/timelapse.py`, Pillow; MP4 only if ffmpeg exists, untested here).
+Look: light "weather-room wall chart" (paper grey, ink, teal for Play/current tab/current time, burnt orange only for
+AI-made pictures), Atkinson Hyperlegible from `web/fonts` (no CDN), type sizes 13/15/18/24/36. Viewer defaults to one big
+swipe image; secondary controls and the storm chart are in the "View options" panel; INSAT times are shown in IST.
 Not yet done: 7.5 min run, INSAT-3DR comparison, forecasting (untrained).
 Note: the network's scores can move in the 4th decimal between runs (floating point); cloud position error by up to 0.03 km.
 
