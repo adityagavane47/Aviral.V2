@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -40,7 +40,8 @@ class Frame:
 def _utc(text: str) -> datetime:
     text = text.strip().rstrip("Z")
     for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S",
-                "%d-%b-%YT%H:%M:%S", "%d-%m-%YT%H:%M:%S"):
+                "%d-%b-%YT%H:%M:%S", "%d-%m-%YT%H:%M:%S",
+                "%d-%b-%YT%H:%M:%S.%f"):
         try:
             return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc)
         except ValueError:
@@ -159,6 +160,8 @@ def read_insat(path, bbox=INDIA, channel="TIR1") -> Frame:
             t = f.attrs["Acquisition_Start_Time"]
             t = t[0] if isinstance(t, np.ndarray) else t
             time = _utc(t.decode() if isinstance(t, bytes) else str(t))
+            # The header has the exact scan start (00:00:26); round to the minute to match times from file names
+            time = (time + timedelta(seconds=30)).replace(second=0, microsecond=0)
     sat = {"3D": "INSAT-3D", "3R": "INSAT-3DR", "3S": "INSAT-3DS"}.get(path.name[:2], "INSAT")
     return Frame(bt.astype(np.float32), time, sat, 4.0, source=path.name, coords=coords, proj=proj)
 

@@ -233,25 +233,39 @@ def get_summary():
 
 # ---------- runs ----------
 
+WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL"} | {f"{p}{i}" for p in ("COM", "LPT") for i in range(10)}
+
+
+def safe_name(uploaded: str, ext: str, taken: set[str]) -> str:
+    """A safe copy of an uploaded file name, so read_insat can still take the time from it.
+
+    Keeps only letters, digits, '_', '-' and '.', with no folder parts. `ext` is the already checked
+    extension. A name already in `taken` gets a number at the end, so two files never overwrite each other.
+    """
+    base = re.split(r"[\\/]", uploaded)[-1][: -len(ext)]
+    stem = re.sub(r"[^A-Za-z0-9_.-]", "", base).lstrip(".")[:100] or "upload"
+    if stem.split(".")[0].upper() in WINDOWS_DEVICES:  # "CON.h5" would open a device, not a file
+        stem = "f_" + stem
+    name, n = stem + ext, 1
+    while name.lower() in taken:  # Windows ignores case in file names
+        n += 1
+        name = f"{stem}_{n}{ext}"
+    taken.add(name.lower())
+    return name
+
+
 def _update(job_id, **kw):
     with _lock:
         _jobs[job_id].update(kw)
 
 
-def _run(job_id: str, tmp: Path, names: list[str], step: float):
+def _run(job_id: str, tmp: Path, paths: list[Path], step: float):
     """Worker thread: read the files, run export.build, write outputs/sequences/<id>/."""
     try:
         from . import export, io  # heavy imports (torch, cv2) only when a run starts
 
         _update(job_id, state="reading", message="Reading files", progress=0.0)
-        paths = sorted(tmp.glob("[0-9][0-9][0-9].*"))
-        try:
-            frames = io.read_sequence(paths)
-        except Exception as e:  # show the user's own file names, not our stored ones
-            msg = str(e)
-            for p, n in zip(paths, names):
-                msg = msg.replace(p.name, n)
-            raise ValueError(msg) from None
+        frames = io.read_sequence(paths)
         gaps = [(b.time - a.time).total_seconds() / 60 for a, b in zip(frames, frames[1:])]
         have = statistics.median(gaps)
         factor = round(have / step)
@@ -284,9 +298,11 @@ def start_run(files: list[UploadFile] = File(...), step: str = Form("15")):
     if any(e not in UPLOAD_EXT for e in exts):
         raise HTTPException(400, "Only .nc and .h5 files are accepted")
     tmp, total = Path(tempfile.mkdtemp(prefix="aviral-run-")), 0
+    paths, taken = [], set()
     try:
-        for i, (f, ext) in enumerate(zip(files, exts)):
-            with open(tmp / f"{i:03d}{ext}", "wb") as out:  # our own name: the uploaded name is never a path
+        for f, ext in zip(files, exts):
+            paths.append(tmp / safe_name(f.filename, ext, taken))  # cleaned copy: the raw name is never a path
+            with open(paths[-1], "wb") as out:
                 while chunk := f.file.read(1 << 20):
                     total += len(chunk)
                     if total > MAX_BYTES:
@@ -301,8 +317,7 @@ def start_run(files: list[UploadFile] = File(...), step: str = Form("15")):
             _jobs.pop(old)  # keep the last 20 jobs
         _jobs[job_id] = {"id": job_id, "state": "queued", "message": "Waiting for the previous run",
                          "progress": 0.0, "created": time.time()}
-    names = [Path(f.filename).name[:80] for f in files]
-    _pool.submit(_run, job_id, tmp, names, STEPS[step])
+    _pool.submit(_run, job_id, tmp, paths, STEPS[step])
     return {"id": job_id}
 
 

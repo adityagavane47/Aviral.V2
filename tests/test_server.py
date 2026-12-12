@@ -40,6 +40,16 @@ def test_upload_accepts_only_nc_and_h5(client):
     assert client.post("/api/runs", files=ok, data={"step": "9"}).status_code == 400
 
 
+def test_uploaded_names_are_cleaned():
+    taken = set()
+    insat = "3SIMG_27OCT2026_0000_L1B_STD_V01R00.h5"
+    assert server.safe_name(insat, ".h5", taken) == insat                       # INSAT names are kept as they are
+    assert server.safe_name(insat, ".h5", taken) == insat[:-3] + "_2.h5"        # same name twice: no overwrite
+    assert server.safe_name("..\\..\\a b$.H5", ".h5", taken) == "ab.h5"         # no folders, no odd characters
+    assert server.safe_name("../../.nc", ".nc", taken) == "upload.nc"
+    assert server.safe_name("CON.h5", ".h5", taken) == "f_CON.h5"
+
+
 def test_frame_stats():
     import numpy as np
     png = np.zeros((4, 4), np.uint8)               # 0 = no data

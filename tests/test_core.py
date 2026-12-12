@@ -8,7 +8,7 @@ import torch
 
 from aviral.goes import pack, unpack
 from aviral.infer import Farneback, Linear, Neural, densify
-from aviral.io import Frame, read_any, read_insat, read_sequence, write_nc
+from aviral.io import Frame, _utc, read_any, read_insat, read_sequence, write_nc
 from aviral.metrics import feature_offsets, score
 from aviral.model import AviralNet, warp
 
@@ -101,6 +101,20 @@ def test_insat_layout(tmp_path):
     assert np.isnan(fr.bt).sum() == 1
     assert np.nanmax(fr.bt) == pytest.approx(340 - 160 * 500 / 1023, abs=0.01)
     assert fr.coords["lat"].min() >= -3 and fr.coords["lon"].max() <= 103
+
+
+def test_header_time_format():
+    assert _utc("27-OCT-2026T00:00:26.301") == datetime(2026, 10, 27, 0, 0, 26, 301000, tzinfo=timezone.utc)
+
+
+def test_insat_time_from_header_when_name_does_not_match(tmp_path):
+    """Stand-in file (not a real product): the header time is rounded to the minute."""
+    p = tmp_path / "000.h5"
+    with h5py.File(p, "w") as f:
+        f["IMG_TIR1"] = np.full((1, 8, 8), 500, np.uint16)
+        f["IMG_TIR1_TEMP"] = np.linspace(340, 180, 1024).astype(np.float32)
+        f.attrs["Acquisition_Start_Time"] = np.bytes_("27-OCT-2026T00:00:26.301")
+    assert read_insat(p).time == datetime(2026, 10, 27, 0, 0, tzinfo=timezone.utc)
 
 
 def test_mixed_satellites_rejected(tmp_path):
